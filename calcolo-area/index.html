@@ -129,42 +129,48 @@ function update(){
   else{$('aM2').textContent=fmt(a);$('aM2u').textContent='m²'}
   if(p>=1000){$('per').textContent=fmt(p/1000,2);$('perU').textContent='perimetro km'}
   else{$('per').textContent=fmt(p);$('perU').textContent='perimetro m'}
+  $('hint').textContent=editIdx>=0?'Stai modificando "'+zones[editIdx].name+'": sposta i vertici e premi Salva zona. Cancella = annulla la modifica.':'Tocca la mappa per aggiungere i vertici. Trascina un vertice per spostarlo.';
   $('undo').disabled=!pts.length;$('clear').disabled=!pts.length;$('save').disabled=pts.length<3;
 }
 map.on('click',e=>{pts.push(e.latlng);redraw()});
 $('undo').onclick=()=>{pts.pop();redraw()};
-$('clear').onclick=()=>{pts=[];redraw()};
+$('clear').onclick=()=>{const was=editIdx>=0;pts=[];editIdx=-1;redraw();renderZones();if(was)toast('Modifica annullata, zona invariata')};
 
 // --- zone salvate ---
 let zones=[];
 try{zones=JSON.parse(localStorage.getItem('zoneArea')||'[]')}catch(e){}
-let zoneLayers=[];
+let zoneLayers=[],editIdx=-1;
 function store(){try{localStorage.setItem('zoneArea',JSON.stringify(zones))}catch(e){}}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function renderZones(){
   zoneLayers.forEach(l=>map.removeLayer(l));
   zoneLayers=zones.map((z,i)=>{
     const c=COLORS[i%COLORS.length];
+    if(i===editIdx)return L.layerGroup();
     return L.polygon(z.pts,{color:c,weight:2,fillOpacity:.2}).addTo(map)
       .bindTooltip(z.name+' · '+fmt(z.area/10000,2)+' ha',{permanent:true,direction:'center',className:'lbl'});
   });
   const tot=zones.reduce((s,z)=>s+z.area,0);
   $('list').innerHTML=zones.map((z,i)=>`<div class="z"><i style="background:${COLORS[i%COLORS.length]}"></i>
     <span><b>${esc(z.name)}</b><br><small>${fmt(z.area/10000,2)} ha · ${fmt(z.area)} m² · per. ${fmt(z.per)} m</small></span>
-    <button data-f="${i}">Vedi</button><button data-e="${i}">Modifica</button><button data-d="${i}">✕</button></div>`).join('')
+    ${i===editIdx?'<small><b>in modifica…</b></small>':`<button data-f="${i}">Vedi</button><button data-e="${i}">Modifica</button><button data-d="${i}">✕</button>`}</div>`).join('')
     +(zones.length>1?`<div class="z"><span><b>Totale ${zones.length} zone</b><br><small>${fmt(tot/10000,2)} ha · ${fmt(tot)} m²</small></span></div>`:'');
 }
 $('list').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.f){map.fitBounds(zoneLayers[+b.dataset.f].getBounds(),{padding:[30,30]});window.scrollTo({top:0,behavior:'smooth'})}
-  if(b.dataset.e){const i=+b.dataset.e;pts=zones[i].pts.map(p=>L.latLng(p[0],p[1]));zones.splice(i,1);store();renderZones();redraw();toast('Zona in modifica: risalvala quando hai finito')}
-  if(b.dataset.d){zones.splice(+b.dataset.d,1);store();renderZones()}
+  if(b.dataset.e){editIdx=+b.dataset.e;pts=zones[editIdx].pts.map(p=>L.latLng(p[0],p[1]));renderZones();redraw();map.fitBounds(L.latLngBounds(pts),{padding:[30,30]});window.scrollTo({top:0,behavior:'smooth'})}
+  if(b.dataset.d){const d=+b.dataset.d;if(editIdx>d)editIdx--;zones.splice(d,1);store();renderZones()}
 };
 $('save').onclick=()=>{
   if(pts.length<3)return;
-  const name=(window.prompt?(()=>{try{return prompt('Nome della zona:','Zona '+(zones.length+1))}catch(e){return null}})():null)||('Zona '+(zones.length+1));
-  zones.push({name,pts:pts.map(p=>[+p.lat.toFixed(7),+p.lng.toFixed(7)]),area:area(pts),per:perim(pts,true)});
-  store();pts=[];redraw();renderZones();toast('Zona salvata');
+  const def=editIdx>=0?zones[editIdx].name:'Zona '+(zones.length+1);
+  let name=null;try{name=prompt('Nome della zona:',def)}catch(e){}
+  name=(name||'').trim()||def;
+  const z={name,pts:pts.map(p=>[+p.lat.toFixed(7),+p.lng.toFixed(7)]),area:area(pts),per:perim(pts,true)};
+  if(editIdx>=0)zones[editIdx]=z;else zones.push(z);
+  const was=editIdx>=0;editIdx=-1;
+  store();pts=[];redraw();renderZones();toast(was?'Zona aggiornata':'Zona salvata');
 };
 
 // --- GPS e coordinate ---
