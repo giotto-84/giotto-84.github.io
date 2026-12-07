@@ -8,10 +8,10 @@
 <style>
 :root{--bg:#13242e;--ink:#fbfbf2;--acc:#d6127e;--mut:#8fa6b2;--card:#1b3240}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-#app{display:flex;flex-direction:column;height:100%}
-#map{flex:1;min-height:0}
-header{display:flex;gap:8px;align-items:center;padding:8px 10px;background:var(--bg)}
+html,body{margin:0;font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+#app{display:flex;flex-direction:column}
+#map{height:62vh;height:62svh;min-height:300px;flex:none}
+header{position:sticky;top:0;z-index:1000;display:flex;gap:8px;align-items:center;padding:8px 10px;background:var(--bg)}
 header h1{font-size:17px;margin:0;flex:1}
 #res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px 10px;background:var(--card)}
 #res div{text-align:center}#res b{display:block;font-size:20px;white-space:nowrap}#res small{color:var(--mut)}
@@ -21,7 +21,7 @@ button.p{background:var(--acc);border-color:var(--acc);font-weight:600}
 button:disabled{opacity:.4}
 .bar input{flex:1;min-width:140px}
 #hint{padding:4px 10px 8px;color:var(--mut);font-size:13px}
-#list{max-height:30vh;overflow:auto;padding:0 10px 10px}
+#list{padding:0 10px 24px}
 .z{display:flex;align-items:center;gap:8px;padding:8px;margin-top:6px;background:var(--card);border-radius:10px}
 .z span{flex:1}.z i{width:14px;height:14px;border-radius:3px;flex:none}
 .z button{min-height:36px;padding:0 10px;font-size:14px}
@@ -156,7 +156,7 @@ function renderZones(){
 }
 $('list').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.f)map.fitBounds(zoneLayers[+b.dataset.f].getBounds(),{padding:[30,30]});
+  if(b.dataset.f){map.fitBounds(zoneLayers[+b.dataset.f].getBounds(),{padding:[30,30]});window.scrollTo({top:0,behavior:'smooth'})}
   if(b.dataset.e){const i=+b.dataset.e;pts=zones[i].pts.map(p=>L.latLng(p[0],p[1]));zones.splice(i,1);store();renderZones();redraw();toast('Zona in modifica: risalvala quando hai finito')}
   if(b.dataset.d){zones.splice(+b.dataset.d,1);store();renderZones()}
 };
