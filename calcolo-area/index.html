@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Calcolo Area</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#13242e;--ink:#fbfbf2;--acc:#d6127e;--mut:#8fa6b2;--card:#1b3240}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+#app{display:flex;flex-direction:column;height:100%}
+#map{flex:1;min-height:0}
+header{display:flex;gap:8px;align-items:center;padding:8px 10px;background:var(--bg)}
+header h1{font-size:17px;margin:0;flex:1}
+#res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px 10px;background:var(--card)}
+#res div{text-align:center}#res b{display:block;font-size:20px;white-space:nowrap}#res small{color:var(--mut)}
+.bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;background:var(--bg)}
+button,select,input{font:inherit;font-size:16px;min-height:42px;border-radius:10px;border:1px solid #2e4a5a;background:var(--card);color:var(--ink);padding:0 12px}
+button.p{background:var(--acc);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.4}
+.bar input{flex:1;min-width:140px}
+#hint{padding:4px 10px 8px;color:var(--mut);font-size:13px}
+#list{max-height:30vh;overflow:auto;padding:0 10px 10px}
+.z{display:flex;align-items:center;gap:8px;padding:8px;margin-top:6px;background:var(--card);border-radius:10px}
+.z span{flex:1}.z i{width:14px;height:14px;border-radius:3px;flex:none}
+.z button{min-height:36px;padding:0 10px;font-size:14px}
+.v{width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid var(--acc);margin:-8px 0 0 -8px}
+.v.first{background:var(--acc)}
+.me{width:16px;height:16px;border-radius:50%;background:#1e88ff;border:3px solid #fff;box-shadow:0 0 0 6px rgba(30,136,255,.3);margin:-8px 0 0 -8px}
+.lbl{background:rgba(19,36,46,.85);color:#fff;border:0;border-radius:6px;font-weight:600;box-shadow:none}
+.lbl::before{display:none}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#000c;color:#fff;padding:10px 16px;border-radius:10px;display:none;z-index:9999}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Calcolo area</h1>
+    <select id="base" aria-label="Mappa di base">
+      <option value="sat">Satellite</option>
+      <option value="osm">Stradale</option>
+      <option value="topo">Topografica</option>
+    </select>
+  </header>
+  <div id="map"></div>
+  <div id="res">
+    <div><b id="aHa">0</b><small>ettari</small></div>
+    <div><b id="aM2">0</b><small id="aM2u">m²</small></div>
+    <div><b id="per">0</b><small id="perU">perimetro m</small></div>
+  </div>
+  <div id="hint">Tocca la mappa per aggiungere i vertici. Trascina un vertice per spostarlo.</div>
+  <div class="bar">
+    <button id="undo">↶ Annulla</button>
+    <button id="clear">Cancella</button>
+    <button id="gps">◎ GPS</button>
+    <button id="save" class="p">Salva zona</button>
+  </div>
+  <div class="bar">
+    <input id="coord" placeholder="Vai a: 45.62, 12.10" inputmode="decimal">
+    <button id="go">Vai</button>
+  </div>
+  <div class="bar">
+    <button id="exGeo">Esporta GeoJSON</button>
+    <button id="exKml">Esporta KML</button>
+    <button id="copy">Copia coordinate</button>
+  </div>
+  <div id="list"></div>
+</div>
+<div id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const R=6378137, rad=d=>d*Math.PI/180;
+const COLORS=['#d6127e','#ffb000','#00c2a8','#4f8cff','#ff6b3d','#9b5de5'];
+const $=id=>document.getElementById(id);
+
+const map=L.map('map',{zoomControl:true}).setView([45.62,12.10],13);
+const layers={
+  sat:L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'}),
+  osm:L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}),
+  topo:L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© OpenTopoMap'})
+};
+let cur=layers.sat.addTo(map);
+$('base').onchange=e=>{map.removeLayer(cur);cur=layers[e.target.value].addTo(map)};
+
+// --- calcoli geodetici ---
+function area(ll){
+  if(ll.length<3)return 0;
+  let a=0;
+  for(let i=0;i<ll.length;i++){
+    const p1=ll[i],p2=ll[(i+1)%ll.length];
+    a+=(rad(p2.lng)-rad(p1.lng))*(2+Math.sin(rad(p1.lat))+Math.sin(rad(p2.lat)));
+  }
+  return Math.abs(a*R*R/2);
+}
+function perim(ll,closed){
+  let d=0;
+  for(let i=1;i<ll.length;i++)d+=map.distance(ll[i-1],ll[i]);
+  if(closed&&ll.length>2)d+=map.distance(ll[ll.length-1],ll[0]);
+  return d;
+}
+const fmt=(n,dec=0)=>n.toLocaleString('it-IT',{minimumFractionDigits:dec,maximumFractionDigits:dec});
+
+// --- disegno ---
+let pts=[],markers=[];
+const shape=L.polygon([],{color:'#d6127e',weight:3,fillOpacity:.25}).addTo(map);
+const line=L.polyline([],{color:'#d6127e',weight:3,dashArray:'6 6'}).addTo(map);
+
+function vIcon(first){return L.divIcon({className:'',html:'<div class="v'+(first?' first':'')+'"></div>',iconSize:[0,0]})}
+
+function redraw(){
+  markers.forEach(m=>map.removeLayer(m));
+  markers=pts.map((p,i)=>{
+    const m=L.marker(p,{icon:vIcon(i===0),draggable:true}).addTo(map);
+    m.on('drag',e=>{pts[i]=e.target.getLatLng();update()});
+    m.on('contextmenu',()=>{pts.splice(i,1);redraw()});
+    return m;
+  });
+  update();
+}
+function update(){
+  if(pts.length>=3){shape.setLatLngs(pts);line.setLatLngs([])}
+  else{shape.setLatLngs([]);line.setLatLngs(pts)}
+  const a=area(pts),p=perim(pts,pts.length>2);
+  $('aHa').textContent=fmt(a/10000,a<100000?3:2);
+  if(a>=1e6){$('aM2').textContent=fmt(a/1e6,3);$('aM2u').textContent='km²'}
+  else{$('aM2').textContent=fmt(a);$('aM2u').textContent='m²'}
+  if(p>=1000){$('per').textContent=fmt(p/1000,2);$('perU').textContent='perimetro km'}
+  else{$('per').textContent=fmt(p);$('perU').textContent='perimetro m'}
+  $('undo').disabled=!pts.length;$('clear').disabled=!pts.length;$('save').disabled=pts.length<3;
+}
+map.on('click',e=>{pts.push(e.latlng);redraw()});
+$('undo').onclick=()=>{pts.pop();redraw()};
+$('clear').onclick=()=>{pts=[];redraw()};
+
+// --- zone salvate ---
+let zones=[];
+try{zones=JSON.parse(localStorage.getItem('zoneArea')||'[]')}catch(e){}
+let zoneLayers=[];
+function store(){try{localStorage.setItem('zoneArea',JSON.stringify(zones))}catch(e){}}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function renderZones(){
+  zoneLayers.forEach(l=>map.removeLayer(l));
+  zoneLayers=zones.map((z,i)=>{
+    const c=COLORS[i%COLORS.length];
+    return L.polygon(z.pts,{color:c,weight:2,fillOpacity:.2}).addTo(map)
+      .bindTooltip(z.name+' · '+fmt(z.area/10000,2)+' ha',{permanent:true,direction:'center',className:'lbl'});
+  });
+  const tot=zones.reduce((s,z)=>s+z.area,0);
+  $('list').innerHTML=zones.map((z,i)=>`<div class="z"><i style="background:${COLORS[i%COLORS.length]}"></i>
+    <span><b>${esc(z.name)}</b><br><small>${fmt(z.area/10000,2)} ha · ${fmt(z.area)} m² · per. ${fmt(z.per)} m</small></span>
+    <button data-f="${i}">Vedi</button><button data-e="${i}">Modifica</button><button data-d="${i}">✕</button></div>`).join('')
+    +(zones.length>1?`<div class="z"><span><b>Totale ${zones.length} zone</b><br><small>${fmt(tot/10000,2)} ha · ${fmt(tot)} m²</small></span></div>`:'');
+}
+$('list').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.f)map.fitBounds(zoneLayers[+b.dataset.f].getBounds(),{padding:[30,30]});
+  if(b.dataset.e){const i=+b.dataset.e;pts=zones[i].pts.map(p=>L.latLng(p[0],p[1]));zones.splice(i,1);store();renderZones();redraw();toast('Zona in modifica: risalvala quando hai finito')}
+  if(b.dataset.d){zones.splice(+b.dataset.d,1);store();renderZones()}
+};
+$('save').onclick=()=>{
+  if(pts.length<3)return;
+  const name=(window.prompt?(()=>{try{return prompt('Nome della zona:','Zona '+(zones.length+1))}catch(e){return null}})():null)||('Zona '+(zones.length+1));
+  zones.push({name,pts:pts.map(p=>[+p.lat.toFixed(7),+p.lng.toFixed(7)]),area:area(pts),per:perim(pts,true)});
+  store();pts=[];redraw();renderZones();toast('Zona salvata');
+};
+
+// --- GPS e coordinate ---
+let me=null;
+$('gps').onclick=()=>{
+  if(!navigator.geolocation)return toast('GPS non disponibile');
+  navigator.geolocation.getCurrentPosition(p=>{
+    const ll=[p.coords.latitude,p.coords.longitude];
+    if(me)map.removeLayer(me);
+    me=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[0,0]})}).addTo(map);
+    map.setView(ll,17);
+  },()=>toast('Posizione non disponibile'),{enableHighAccuracy:true,timeout:15000});
+};
+$('go').onclick=()=>{
+  const m=$('coord').value.replace(/;/g,',').match(/(-?\d+(?:[.]\d+)?)[,\s]+(-?\d+(?:[.]\d+)?)/);
+  if(!m)return toast('Formato: lat, lon (es. 45.62, 12.10)');
+  map.setView([+m[1],+m[2]],17);
+};
+
+// --- esportazione ---
+function allZones(){
+  const list=zones.slice();
+  if(pts.length>2)list.push({name:'Zona corrente',pts:pts.map(p=>[p.lat,p.lng]),area:area(pts),per:perim(pts,true)});
+  return list;
+}
+function download(name,text,type){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;
+  document.body.appendChild(a);a.click();a.remove();
+}
+$('exGeo').onclick=()=>{
+  const z=allZones();if(!z.length)return toast('Nessuna zona da esportare');
+  const gj={type:'FeatureCollection',features:z.map(x=>({type:'Feature',
+    properties:{nome:x.name,area_m2:Math.round(x.area),area_ha:+(x.area/10000).toFixed(4),perimetro_m:Math.round(x.per)},
+    geometry:{type:'Polygon',coordinates:[[...x.pts,x.pts[0]].map(p=>[p[1],p[0]])]}}))};
+  download('zone.geojson',JSON.stringify(gj,null,1),'application/geo+json');
+};
+$('exKml').onclick=()=>{
+  const z=allZones();if(!z.length)return toast('Nessuna zona da esportare');
+  const pm=z.map(x=>`<Placemark><name>${esc(x.name)}</name><description>${fmt(x.area/10000,3)} ha - ${fmt(x.area)} m2</description>
+<Style><LineStyle><color>ff7e12d6</color><width>3</width></LineStyle><PolyStyle><color>407e12d6</color></PolyStyle></Style>
+<Polygon><outerBoundaryIs><LinearRing><coordinates>${[...x.pts,x.pts[0]].map(p=>p[1]+','+p[0]+',0').join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('\n');
+  download('zone.kml',`<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document>\n${pm}\n</Document></kml>`,'application/vnd.google-earth.kml+xml');
+};
+$('copy').onclick=async()=>{
+  const z=allZones();if(!z.length)return toast('Nessuna zona');
+  const t=z.map(x=>x.name+' ('+fmt(x.area/10000,3)+' ha)\n'+x.pts.map(p=>p[0].toFixed(6)+', '+p[1].toFixed(6)).join('\n')).join('\n\n');
+  try{await navigator.clipboard.writeText(t);toast('Coordinate copiate')}catch(e){toast('Copia non riuscita')}
+};
+
+let tt;function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',2200)}
+
+renderZones();redraw();
+if(zones.length)map.fitBounds(L.featureGroup(zoneLayers).getBounds(),{padding:[30,30]});
+}
+</script>
+</body>
+</html>
