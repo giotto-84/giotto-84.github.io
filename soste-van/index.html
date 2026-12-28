@@ -59,6 +59,17 @@ textarea{padding:10px 12px;min-height:88px;resize:vertical}
 .pin svg{transform:rotate(45deg)}
 .pin.nuovo{background:var(--acc);color:#fff}
 .io{width:18px;height:18px;border-radius:50%;background:#1e88ff;border:3px solid #fff;box-shadow:0 0 0 6px #1e88ff4d}
+h3{font-size:16px;margin:0;flex:1;min-width:0;overflow-wrap:anywhere}
+.posto{background:var(--card);border-radius:12px;padding:10px 12px 12px;margin-top:10px}
+.posto .t{display:flex;align-items:center;gap:8px}
+.posto .t button{border:0;color:var(--mut);padding:0 4px;font-size:14px}
+.cose{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.cose button{white-space:normal;text-align:left;overflow-wrap:anywhere;padding:6px 14px}
+.posto .cose button{background:var(--bg)}
+.cose button.prop{border-style:dashed;color:var(--mut)}
+.cose button[aria-pressed=true]{background:#ff9a6b;border-color:#ff9a6b;color:#0d1a21;font-weight:600}
+#sheet.alto{max-height:88vh;max-height:88dvh}
+.gps{width:44px;height:44px;padding:0;display:grid;place-items:center}
 #toast{position:fixed;left:50%;top:calc(120px + env(safe-area-inset-top));transform:translateX(-50%);width:max-content;max-width:88vw;background:#000d;color:#fff;padding:11px 16px;border-radius:10px;z-index:3000}
 #toast[hidden],#grande[hidden]{display:none}
 #grande{position:fixed;inset:0;z-index:2000;background:#000e;display:grid;place-items:center;border:0;border-radius:0;padding:0}
@@ -77,8 +88,8 @@ textarea{padding:10px 12px;min-height:88px;resize:vertical}
   <div id="filtri" role="group" aria-label="Filtra le soste"></div>
   <div id="map"></div>
   <footer>
-    <button id="bLista">Lista</button>
-    <button id="bDove">Dove sono</button>
+    <button id="bLista">Soste</button>
+    <button id="bCose">Cose nel van</button>
     <button id="bQui" class="p">+ Sosta qui</button>
   </footer>
 </div>
@@ -113,18 +124,19 @@ function avviso(m,ms=3500){$('toast').textContent=m;$('toast').hidden=false;clea
 
 // --- archivio sul telefono (IndexedDB) ---
 const dbP=new Promise((ok,no)=>{
-  const r=indexedDB.open('soste-van',1);
-  r.onupgradeneeded=()=>r.result.createObjectStore('soste',{keyPath:'id'});
-  r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);
+  const r=indexedDB.open('soste-van',2);
+  r.onupgradeneeded=()=>{for(const n of['soste','luoghi','oggetti'])if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n,{keyPath:'id'})};
+  r.onblocked=()=>avviso('Chiudi le altre schede di Soste Van per finire l\'aggiornamento.',8000);
+  r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};r.onerror=()=>no(r.error);
 });
-async function db(modo,fn){
+async function db(modo,fn,arch='soste'){
   const d=await dbP;
   return new Promise((ok,no)=>{
-    const t=d.transaction('soste',modo),r=fn(t.objectStore('soste'));
+    const t=d.transaction(arch,modo),r=fn(t.objectStore(arch));
     t.oncomplete=()=>ok(r&&r.result);t.onerror=t.onabort=()=>no(t.error);
   });
 }
-let soste=[];
+let soste=[],luoghi=[],oggetti=[];
 
 // --- mappa ---
 const leggi=(k,def)=>{try{return JSON.parse(localStorage.getItem(k))??def}catch{return def}};
@@ -140,6 +152,8 @@ let base=leggi('sv-base','osm');if(!basi[base])base='osm';
 $('base').value=base;basi[base].addTo(map);
 $('base').onchange=e=>{map.removeLayer(basi[base]);base=e.target.value;basi[base].addTo(map);scrivi('sv-base',base)};
 
+const bDove=el('button',{className:'gps','aria-label':'Dove sono',title:'Dove sono',innerHTML:'<svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>'});
+const cGps=L.control({position:'topright'});cGps.onAdd=()=>{const d=el('div',{className:'leaflet-control'},bDove);L.DomEvent.disableClickPropagation(d);return d};cGps.addTo(map);
 const pin=(t,nuovo)=>L.divIcon({className:'',iconSize:[36,36],iconAnchor:[18,43],
   html:`<div class="pin${nuovo?' nuovo':''}" style="--c:${TIPI[t].c}">${ico(t)}</div>`});
 const gruppo=L.layerGroup().addTo(map);
@@ -169,13 +183,19 @@ function apri(nome,...nodi){
   if(!foglio)history.pushState({foglio:1},'');
   foglio=nome;
   if(nome!=='modulo'){bozza=null;if(bozzaPin){bozzaPin.remove();bozzaPin=null}}
+  $('sheet').className=['cose','posto','oggetto'].includes(nome)?'alto':'';
   $('sheet').replaceChildren(...nodi);$('sheet').hidden=false;$('sheet').scrollTop=0;
 }
 function nascondi(){foglio=null;bozza=null;if(bozzaPin){bozzaPin.remove();bozzaPin=null}$('sheet').hidden=true;$('sheet').replaceChildren()}
 function chiudi(){if(foglio)history.back()}
 addEventListener('popstate',()=>{if(!$('grande').hidden){$('grande').hidden=true;if(foglio)history.pushState({foglio:1},'')}else nascondi()});
 if(history.state&&history.state.foglio)history.replaceState(null,'');
-const testa=(t,x='✕')=>el('div',{className:'top'},el('h2',{textContent:t}),el('button',{className:'x',textContent:x,'aria-label':'Chiudi',onclick:chiudi}));
+const testa=(t,indietro)=>el('div',{className:'top'},indietro?el('button',{className:'x',textContent:'‹','aria-label':'Indietro',onclick:indietro}):null,el('h2',{textContent:t}),el('button',{className:'x',textContent:'✕','aria-label':'Chiudi',onclick:chiudi}));
+// primo tocco chiede conferma, il secondo procede
+function sicuro(b,domanda='Sicuro? Elimina'){
+  if(b.dataset.ok)return true;
+  const t=b.textContent;b.dataset.ok=1;b.textContent=domanda;setTimeout(()=>{delete b.dataset.ok;b.textContent=t},4000);return false;
+}
 // porta il punto nella parte di mappa che resta visibile sopra il pannello
 function inVista(lat,lng){
   const h=map.getSize().y,cop=Math.max(0,$('map').getBoundingClientRect().bottom-$('sheet').getBoundingClientRect().top);
@@ -198,7 +218,7 @@ function dettaglio(s){
 function ingrandisci(f){$('grande').firstChild.src=f;$('grande').hidden=false}
 $('grande').onclick=()=>$('grande').hidden=true;
 async function elimina(b,s){
-  if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Sicuro? Elimina';setTimeout(()=>{delete b.dataset.ok;b.textContent='Elimina'},4000);return}
+  if(!sicuro(b))return;
   try{await db('readwrite',o=>o.delete(s.id))}catch{return avviso('Non sono riuscito a eliminarla. Riprova.')}
   soste=soste.filter(x=>x.id!==s.id);disegna();chiudi();avviso('Sosta eliminata');
 }
@@ -281,7 +301,7 @@ function trova(){
     {enableHighAccuracy:true,timeout:15000,maximumAge:10000});
   });
 }
-$('bDove').onclick=async()=>{try{const p=await trova();map.setView(p,Math.max(map.getZoom(),15))}catch(m){avviso(m,6000)}};
+bDove.onclick=async()=>{try{const p=await trova();map.setView(p,Math.max(map.getZoom(),15))}catch(m){avviso(m,6000)}};
 $('bQui').onclick=async()=>{try{const p=await trova();map.setView(p,Math.max(map.getZoom(),16),{animate:false});modulo(p)}catch(m){avviso(m,6000)}};
 
 // --- lista e copia di sicurezza ---
@@ -298,12 +318,12 @@ function lista(){
     el('div',{className:'riga',style:'margin-top:20px'},
       el('button',{className:'g',textContent:'Salva una copia',onclick:esporta}),
       el('button',{className:'g',textContent:'Carica una copia',onclick:()=>file.click()}),file),
-    el('p',{className:'mut',textContent:'Le soste stanno solo su questo telefono. La copia è un file con tutto, foto comprese.'}));
+    el('p',{className:'mut',textContent:'I dati stanno solo su questo telefono. La copia è un file con tutto: soste, foto e cose nel van.'}));
 }
 $('bLista').onclick=()=>foglio==='lista'?chiudi():lista();
 function esporta(){
-  if(!soste.length)return avviso('Non c\'è ancora niente da salvare.');
-  const u=URL.createObjectURL(new Blob([JSON.stringify({app:'soste-van',v:1,soste})],{type:'application/json'}));
+  if(!soste.length&&!luoghi.length)return avviso('Non c\'è ancora niente da salvare.');
+  const u=URL.createObjectURL(new Blob([JSON.stringify({app:'soste-van',v:2,soste,luoghi,oggetti})],{type:'application/json'}));
   const a=el('a',{href:u,download:`soste-van-${oggi()}.json`});document.body.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(u),6e4);
 }
@@ -315,22 +335,115 @@ function valida(s){
     foto:(Array.isArray(s.foto)?s.foto:[]).filter(f=>typeof f==='string'&&f.startsWith('data:image/jpeg;base64,')),mod:Number(s.mod)||0};
 }
 async function importa(f){
-  let l;
-  try{const j=JSON.parse(await f.text());if(j.app!=='soste-van'||!Array.isArray(j.soste))throw 0;l=j.soste.map(valida).filter(Boolean)}
+  let j;
+  try{j=JSON.parse(await f.text());if(j.app!=='soste-van'||!Array.isArray(j.soste))throw 0}
   catch{return avviso('Questo file non è una copia di Soste Van.',5000)}
-  // se una sosta esiste già, vince la versione modificata più di recente
-  const m=new Map(soste.map(s=>[s.id,s]));
-  const nuove=l.filter(s=>!m.has(s.id)||m.get(s.id).mod<s.mod);
-  try{await db('readwrite',o=>{nuove.forEach(s=>o.put(s))})}catch{return avviso('Copia non caricata: spazio insufficiente sul telefono.',5000)}
-  nuove.forEach(s=>m.set(s.id,s));soste=[...m.values()];disegna();lista();
-  avviso(nuove.length?`Caricate: ${nuove.length}`:'Avevi già tutto, niente da aggiungere.');
+  const arr=x=>Array.isArray(x)?x.filter(o=>o&&typeof o==='object'&&o.id&&o.nome):[];
+  const testo=o=>({id:String(o.id),nome:String(o.nome).slice(0,60),mod:Number(o.mod)||0});
+  // se una voce esiste già, vince la versione modificata più di recente
+  let tot=0;
+  async function unisci(arch,vecchi,nuovi){
+    const m=new Map(vecchi.map(s=>[s.id,s])),l=nuovi.filter(s=>!m.has(s.id)||m.get(s.id).mod<s.mod);
+    await db('readwrite',o=>{l.forEach(s=>o.put(s))},arch);
+    l.forEach(s=>m.set(s.id,s));tot+=l.length;return[...m.values()];
+  }
+  try{
+    soste=await unisci('soste',soste,j.soste.map(valida).filter(Boolean));
+    luoghi=await unisci('luoghi',luoghi,arr(j.luoghi).map(testo));
+    oggetti=await unisci('oggetti',oggetti,arr(j.oggetti).map(o=>({...testo(o),luogo:String(o.luogo)})).filter(o=>luoghi.some(l=>l.id===o.luogo)));
+  }catch{return avviso('Copia non caricata del tutto: spazio insufficiente sul telefono.',5000)}
+  disegna();lista();
+  avviso(tot?`Caricate ${tot} voci`:'Avevi già tutto, niente da aggiungere.');
 }
 
+// --- cose nel van: ogni oggetto sta in un posto ---
+const PROPOSTI=['Mobile a ripiani','Cassette','Pannello forato','Mobile cucina','Tasche appese','Sotto il letto','Pensili'];
+const liscio=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const perNome=(a,b)=>a.nome.localeCompare(b.nome,'it');
+const luogoDi=o=>luoghi.find(l=>l.id===o.luogo);
+const errSalva=()=>avviso('Non salvato: forse lo spazio sul telefono è finito.',5000);
+async function creaLuogo(nome){
+  nome=nome.trim();
+  const gia=luoghi.find(l=>liscio(l.nome)===liscio(nome));if(gia)return gia;
+  const l={id:nuovoId(),nome,mod:Date.now()};await db('readwrite',o=>o.put(l),'luoghi');luoghi.push(l);return l;
+}
+async function mettiOggetto(o){await db('readwrite',s=>s.put(o),'oggetti');oggetti=oggetti.filter(x=>x.id!==o.id).concat(o)}
+// pulsanti per scegliere un posto: i tuoi, quelli proposti, uno nuovo
+function scegliLuogo(fatto,attuale){
+  const box=el('div',{className:'cose'});
+  const vai=async n=>{try{await fatto(await creaLuogo(n))}catch{errSalva()}};
+  box.append(...[...luoghi].sort(perNome).map(l=>el('button',{textContent:l.nome,'aria-pressed':String(l.id===attuale),onclick:()=>vai(l.nome)})),
+    ...PROPOSTI.filter(n=>!luoghi.some(l=>liscio(l.nome)===liscio(n))).map(n=>el('button',{className:'prop',textContent:'+ '+n,onclick:()=>vai(n)})));
+  const altro=el('button',{className:'prop',textContent:'+ Altro posto…'});
+  altro.onclick=()=>{
+    const i=el('input',{placeholder:'Nome del posto',maxLength:60,style:'flex:1;min-width:0'});
+    const f=el('form',{className:'riga',style:'margin-top:0;width:100%;flex-wrap:nowrap'},i,el('button',{className:'p',textContent:'Aggiungi'}));
+    f.onsubmit=e=>{e.preventDefault();if(i.value.trim())vai(i.value)};
+    altro.replaceWith(f);i.focus();
+  };
+  box.append(altro);return box;
+}
+function cose(){
+  const q=el('input',{type:'search',placeholder:'Cerca o aggiungi una cosa',maxLength:60,style:'width:100%','aria-label':'Cerca o aggiungi una cosa',enterKeyHint:'search'});
+  const corpo=el('div');
+  const riga=o=>el('button',{className:'voce',onclick:()=>oggetto(o)},el('span',{},el('b',{textContent:o.nome}),el('small',{textContent:luogoDi(o)?.nome||'Senza posto'})));
+  function rifai(){
+    const t=q.value.trim(),k=liscio(t);
+    if(k){
+      const trovati=oggetti.filter(o=>liscio(o.nome).includes(k)||liscio(luogoDi(o)?.nome||'').includes(k)).sort(perNome);
+      corpo.replaceChildren(...trovati.map(riga));
+      if(!oggetti.some(o=>liscio(o.nome)===k))corpo.append(el('p',{className:'mut',style:'margin-top:16px',textContent:`Dove metti «${t}»?`}),
+        scegliLuogo(async l=>{await mettiOggetto({id:nuovoId(),nome:t,luogo:l.id,mod:Date.now()});q.value='';rifai();avviso(`${t}: ${l.nome}`)}));
+      return;
+    }
+    corpo.replaceChildren(...[...luoghi].sort(perNome).map(l=>{
+      const dentro=oggetti.filter(o=>o.luogo===l.id).sort(perNome);
+      return el('div',{className:'posto'},el('div',{className:'t'},el('h3',{textContent:l.nome}),el('button',{textContent:'Modifica','aria-label':'Modifica '+l.nome,onclick:()=>posto(l)})),
+        dentro.length?el('div',{className:'cose',style:'margin-top:2px'},...dentro.map(o=>el('button',{textContent:o.nome,onclick:()=>oggetto(o)}))):el('span',{className:'mut',textContent:'Vuoto'}));
+    }),el('p',{className:'mut',style:'margin-top:16px',textContent:luoghi.length?'Aggiungi un posto:':'Scrivi qui sopra il nome di una cosa e scegli dove sta. Oppure prepara prima i posti del van:'}),
+      scegliAggiunta());
+  }
+  // qui servono solo i posti che mancano
+  function scegliAggiunta(){const b=scegliLuogo(async()=>rifai());b.querySelectorAll('[aria-pressed]').forEach(x=>x.remove());return b}
+  q.oninput=rifai;rifai();
+  apri('cose',testa('Cose nel van'),q,corpo);
+}
+function oggetto(o){
+  const nome=el('input',{value:o.nome,maxLength:60});let luogo=o.luogo;
+  const posti=el('div');
+  const rifai=()=>posti.replaceChildren(scegliLuogo(async l=>{luogo=l.id;rifai()},luogo));rifai();
+  apri('oggetto',testa(o.nome,cose),el('label',{className:'f',style:'margin-top:0'},'Nome',nome),el('p',{className:'mut',style:'margin-top:12px',textContent:'Dove sta'}),posti,
+    el('div',{className:'riga fissa'},
+      el('button',{className:'del',textContent:'Elimina',onclick:async e=>{if(!sicuro(e.target))return;try{await db('readwrite',s=>s.delete(o.id),'oggetti');oggetti=oggetti.filter(x=>x.id!==o.id);cose()}catch{errSalva()}}}),
+      el('button',{className:'p g',textContent:'Salva',onclick:async()=>{if(!nome.value.trim())return avviso('Scrivi un nome.');try{await mettiOggetto({...o,nome:nome.value.trim(),luogo,mod:Date.now()});cose()}catch{errSalva()}}})));
+}
+function posto(l){
+  const nome=el('input',{value:l.nome,maxLength:60}),n=oggetti.filter(o=>o.luogo===l.id).length;
+  apri('posto',testa(l.nome,cose),el('label',{className:'f',style:'margin-top:0'},'Nome del posto',nome),
+    el('div',{className:'riga'},
+      el('button',{className:'del',textContent:'Elimina',onclick:async e=>{
+        if(!sicuro(e.target,n?`Elimina anche ${n===1?'la cosa':'le '+n+' cose'} dentro?`:undefined))return;
+        try{
+          await db('readwrite',s=>{oggetti.filter(o=>o.luogo===l.id).forEach(o=>s.delete(o.id))},'oggetti');oggetti=oggetti.filter(o=>o.luogo!==l.id);
+          await db('readwrite',s=>s.delete(l.id),'luoghi');luoghi=luoghi.filter(x=>x.id!==l.id);cose();
+        }catch{errSalva()}}}),
+      el('button',{className:'p g',textContent:'Salva',onclick:async()=>{
+        const t=nome.value.trim();if(!t)return avviso('Scrivi un nome.');
+        if(luoghi.some(x=>x.id!==l.id&&liscio(x.nome)===liscio(t)))return avviso('Hai già un posto con questo nome.');
+        const x={...l,nome:t,mod:Date.now()};try{await db('readwrite',s=>s.put(x),'luoghi');luoghi=luoghi.map(y=>y.id===l.id?x:y);cose()}catch{errSalva()}}})));
+}
+$('bCose').onclick=()=>['cose','posto','oggetto'].includes(foglio)?chiudi():cose();
+
 // --- avvio ---
-db('readonly',o=>o.getAll()).then(r=>{soste=r;disegna();
+Promise.all(['soste','luoghi','oggetti'].map(n=>db('readonly',o=>o.getAll(),n))).then(r=>{[soste,luoghi,oggetti]=r;disegna();
   if(!soste.length)avviso('Tocca un punto della mappa per aggiungere la prima sosta.',6000);
 }).catch(()=>avviso('Non riesco ad aprire l\'archivio: sei in navigazione privata?',8000));
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator){
+  // quando arriva una versione nuova la carica da sola, se non stai scrivendo qualcosa
+  const prima=navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(prima&&!foglio)location.reload()});
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
 addEventListener('offline',()=>avviso('Senza campo: vedi le zone di mappa già guardate.',5000));
 }
 </script>
