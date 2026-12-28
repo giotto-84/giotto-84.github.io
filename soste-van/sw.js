@@ -1,6 +1,6 @@
 // Tiene l'app e le zone di mappa già viste sul telefono, per usarle senza campo.
 // A ogni modifica dell'app cambia VERSIONE, altrimenti i telefoni tengono quella vecchia.
-const VERSIONE = 'app-1';
+const VERSIONE = 'app-2';
 const MAPPE = 'mappe-1';
 const MAX_MAPPE = 3000;          // riquadri di mappa conservati
 const FRESCO = 30 * 864e5;       // dopo 30 giorni prova a riscaricarli

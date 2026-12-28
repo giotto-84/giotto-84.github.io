@@ -41,7 +41,7 @@ label.f input,label.f textarea{display:block;width:100%;margin-top:4px}
 textarea{padding:10px 12px;min-height:88px;resize:vertical}
 .riga{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .riga>.g{flex:1}
-.riga.fissa{position:sticky;bottom:0;z-index:2;background:var(--bg);padding:8px 0;margin-bottom:-8px}
+.riga.fissa{position:sticky;--b:calc(16px + env(safe-area-inset-bottom));bottom:calc(-1*var(--b));z-index:2;background:var(--bg);padding:8px 0 var(--b);margin-bottom:calc(-1*var(--b))}
 .foto{display:flex;gap:8px;overflow-x:auto;margin-top:12px}
 .foto:empty{display:none}
 .foto div{position:relative;flex:none}
